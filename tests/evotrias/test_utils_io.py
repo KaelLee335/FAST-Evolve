@@ -115,6 +115,14 @@ def test_read_jsonl_skips_malformed_lines_with_warning(tmp_path, log):
     assert "line 2" in log.warnings[0]
 
 
+def test_read_jsonl_skips_invalid_utf8_line_with_warning(tmp_path, log):
+    path = tmp_path / "events.jsonl"
+    path.write_bytes(b'{"i": 0}\n\xff\xfe\n{"i": 2}\n')
+    assert io.read_jsonl(path) == [{"i": 0}, {"i": 2}]
+    assert len(log.warnings) == 1
+    assert "line 2" in log.warnings[0]
+
+
 def test_read_jsonl_missing_file_returns_empty(tmp_path, log):
     assert io.read_jsonl(tmp_path / "absent.jsonl") == []
     assert log.warnings == []
