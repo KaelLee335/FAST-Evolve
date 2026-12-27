@@ -270,6 +270,45 @@ def test_commit_generated_note_is_idempotent_per_request(tmp_path, monkeypatch):
     assert [e.event_type for e in NotesEvents(run_id)] == ["note_committed"]
 
 
+def test_commit_generated_note_rejects_malformed_payloads(tmp_path, monkeypatch):
+    run_id = _run(tmp_path, monkeypatch)
+    request_id = "note_req_task_001_attempt_001_positive"
+    NoteRequests(run_id).append(
+        NoteRequest(
+            note_request_id=request_id,
+            note_id="note_task_001_attempt_001_positive",
+            run_id=run_id,
+            task_id="task_001",
+            attempt_id="attempt_001",
+            note_type="positive",
+        )
+    )
+
+    for scalar in ("[]", "null", "1"):
+        not_object = ctrl.commit_generated_note(run_id, request_id, scalar)
+        assert not_object["committed"] is False and not_object["retryable"] is True
+        assert "JSON object" in not_object["reason"]
+
+    payload = {
+        "title": "Keep the stable update",
+        "lesson": "It improved fitness.",
+        "actionable_guidance": "Reuse it.",
+        "evidence_summary": "Seen once.",
+        "confidence": "medium",
+    }
+    for field in ("title", "lesson", "actionable_guidance", "evidence_summary"):
+        numeric_field = ctrl.commit_generated_note(run_id, request_id, {**payload, field: 1})
+        assert numeric_field == {
+            "committed": False,
+            "retryable": True,
+            "reason": f"invalid field type: {field}",
+        }
+    assert list(Notes(run_id)) == []
+
+    committed = ctrl.commit_generated_note(run_id, request_id, payload)
+    assert committed == {"committed": True, "note_id": "note_task_001_attempt_001_positive"}
+
+
 def test_commit_guidance_uses_canonical_best_anchor(tmp_path, monkeypatch):
     run_id = _run(tmp_path, monkeypatch)
     _add_successes(run_id, fitness=1.0)
