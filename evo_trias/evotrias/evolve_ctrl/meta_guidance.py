@@ -519,6 +519,10 @@ def _validate_guidance_item(item: dict[str, Any]) -> dict[str, Any] | str:
         value = item.get(key)
         if value is None or value == "" or value == []:
             return f"missing_required_field:{key}"
+    for key in ("implementation_plan", "cautions", "avoid_repeating"):
+        value = item.get(key)
+        if value is not None and not isinstance(value, list):
+            return f"invalid_field_type:{key}"
     text = " ".join(str(item.get(key, "")) for key in ["idea", "description", "novelty_claim", "approach_type"]).lower()
     forbidden = ["read verifier", "read evaluator", "bypass evaluator", "modify verifier"]
     if any(term in text for term in forbidden):
