@@ -669,16 +669,25 @@ def _format_inspirations(records: Sequence[SuccessRecord]) -> str:
 
 def _parse_generated_note(generated_note_json: Any) -> dict[str, Any]:
     if isinstance(generated_note_json, str):
-        return json.loads(generated_note_json)
-    if isinstance(generated_note_json, dict):
-        return dict(generated_note_json)
-    raise ValueError("generated_note_json must be an object or JSON object string.")
+        note = json.loads(generated_note_json)
+    elif isinstance(generated_note_json, dict):
+        note = dict(generated_note_json)
+    else:
+        raise ValueError("generated_note_json must be an object or JSON object string.")
+    if not isinstance(note, dict):
+        raise ValueError("generated_note_json must be a JSON object.")
+    return note
 
 
 def _validate_generated_note(note: dict[str, Any]) -> str | None:
     required = ["title", "lesson", "actionable_guidance", "evidence_summary"]
     for key in required:
-        if not str(note.get(key) or "").strip():
+        value = note.get(key)
+        if not value:
+            return f"missing required field: {key}"
+        if not isinstance(value, str):
+            return f"invalid field type: {key}"
+        if not value.strip():
             return f"missing required field: {key}"
     if len(str(note["title"])) > 120:
         return "title too long"
