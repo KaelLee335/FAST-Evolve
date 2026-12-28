@@ -332,7 +332,7 @@ Each Meta-guidance item has the following fields. The number of items must not e
 | `request_id` | string | Request identifier; returned on success |
 | `guidance_ids` | array | Identifiers of the newly activated Meta-guidance; returned on success |
 | `anchor_parent_id` | string | Anchor parent; returned on success |
-| `reason` | string | Failure reason, such as `pending_request_not_found`, `empty_guidance`, `too_many_guidance_items`, `duplicate_approach_type`, `missing_required_field:<field>`, `unsafe_guidance`, or `meta_guidance_disabled` |
+| `reason` | string | Failure reason, such as `pending_request_not_found`, `empty_guidance`, `too_many_guidance_items`, `duplicate_approach_type`, `missing_required_field:<field>`, `invalid_field_type:<field>`, `unsafe_guidance`, or `meta_guidance_disabled` |
 | `max` | integer | Maximum number of items allowed; returned only for `too_many_guidance_items` |
 
 ## Evaluation Result File

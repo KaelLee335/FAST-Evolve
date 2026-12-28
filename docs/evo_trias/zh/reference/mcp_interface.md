@@ -332,7 +332,7 @@ evotrias-meta-guidance-generator
 | `request_id` | string | 请求标识，提交成功时返回 |
 | `guidance_ids` | array | 新激活的 Meta-guidance 标识，提交成功时返回 |
 | `anchor_parent_id` | string | 锚定父代，提交成功时返回 |
-| `reason` | string | 失败原因，如 `pending_request_not_found`、`empty_guidance`、`too_many_guidance_items`、`duplicate_approach_type`、`missing_required_field:<字段>`、`unsafe_guidance`、`meta_guidance_disabled` |
+| `reason` | string | 失败原因，如 `pending_request_not_found`、`empty_guidance`、`too_many_guidance_items`、`duplicate_approach_type`、`missing_required_field:<字段>`、`invalid_field_type:<字段>`、`unsafe_guidance`、`meta_guidance_disabled` |
 | `max` | integer | 允许的最大条目数，仅在 `too_many_guidance_items` 时返回 |
 
 ## 评测结果文件
