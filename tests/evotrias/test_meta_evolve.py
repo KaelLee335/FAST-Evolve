@@ -483,6 +483,38 @@ def test_commit_guidance_rejects_duplicate_approach_types(tmp_path, monkeypatch)
     assert result == {"committed": False, "reason": "duplicate_approach_type"}
 
 
+def test_commit_guidance_rejects_non_list_fields(tmp_path, monkeypatch):
+    run_id = _run(tmp_path, monkeypatch)
+    _add_successes(run_id, fitness=1.0)
+    convergence = ctrl.check_convergence(run_id, concurrency=1)
+    request_id = convergence["request_id"]
+    guidance = {
+        "idea": "Try a different representation",
+        "description": "Represent the solution differently before optimization.",
+        "novelty_claim": "Current attempts reuse the same representation.",
+        "implementation_plan": ["Change representation"],
+        "cautions": ["Keep the output format unchanged"],
+        "avoid_repeating": ["The same representation"],
+        "approach_type": "representation",
+        "max_uses": 1,
+    }
+
+    for field in ("implementation_plan", "cautions", "avoid_repeating"):
+        for value in (1, "single value"):
+            result = ctrl.commit_meta_guidance(run_id, request_id, {"guidance": [{**guidance, field: value}]})
+            assert result == {"committed": False, "reason": f"invalid_field_type:{field}"}
+            state = MetaGuidanceState(run_id)
+            assert state.pending_request is not None
+            assert state.active_guidance == []
+
+    committed = ctrl.commit_meta_guidance(run_id, request_id, {"guidance": [guidance]})
+    assert committed["committed"] is True
+    active = MetaGuidanceState(run_id).active_guidance
+    assert [item.implementation_plan for item in active] == [["Change representation"]]
+    assert [item.cautions for item in active] == [["Keep the output format unchanged"]]
+    assert [item.avoid_repeating for item in active] == [["The same representation"]]
+
+
 def test_same_task_does_not_double_consume_guidance(tmp_path, monkeypatch):
     run_id = _run(tmp_path, monkeypatch)
     _add_successes(run_id, fitness=1.0)

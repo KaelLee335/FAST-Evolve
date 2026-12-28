@@ -40,7 +40,7 @@ Both values are required. Use them verbatim.
 8. If MCP rejects the JSON for a repairable validation reason, revise it and
    make at most one additional commit attempt. Repairable reasons are
    `empty_guidance`, `too_many_guidance_items`, `duplicate_approach_type`,
-   `invalid_max_uses`, `unsafe_guidance`, and
+   `invalid_max_uses`, `unsafe_guidance`, `invalid_field_type:<field>`, and
    `missing_required_field:<field>`. Do not retry non-repairable state reasons
    such as `pending_request_not_found` or `meta_guidance_disabled`.
 9. End immediately after the compact result. Do not wait for more work.
