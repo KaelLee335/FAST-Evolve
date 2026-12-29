@@ -617,3 +617,19 @@ def test_stop_before_start_does_not_hang():
 
     assert done.wait(timeout=2), "stop() deadlocked when called before start()"
     assert not server.is_alive
+
+
+def test_start_then_immediate_stop_does_not_hang():
+    import threading
+
+    from evotrias.dashboard.server import _DashboardHTTPServer
+
+    for _ in range(20):
+        httpd = _DashboardHTTPServer(("127.0.0.1", 0), None)
+        server = DashboardServer(_httpd=httpd).start()
+        done = threading.Event()
+        thread = threading.Thread(target=lambda: (server.stop(), done.set()), daemon=True)
+        thread.start()
+
+        assert done.wait(timeout=2), "stop() deadlocked during server startup"
+        assert not server.is_alive
