@@ -43,9 +43,15 @@ def read_jsonl(path: Path) -> list[dict[str, Any]]:
         return []
     rows: list[dict[str, Any]] = []
     try:
-        with path.open("r", encoding="utf-8") as handle:
-            for lineno, line in enumerate(handle, 1):
-                line = line.strip()
+        # Decode line by line so one invalid UTF-8 line is skipped instead of
+        # aborting the whole read.
+        with path.open("rb") as handle:
+            for lineno, raw in enumerate(handle, 1):
+                try:
+                    line = raw.decode("utf-8").strip()
+                except UnicodeDecodeError:
+                    logger.warning(f"read_jsonl: skipping malformed line {lineno} in {path}")
+                    continue
                 if not line:
                     continue
                 try:
