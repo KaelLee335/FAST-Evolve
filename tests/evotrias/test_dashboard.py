@@ -602,3 +602,18 @@ def test_dashboard_includes_interactive_lineage_controls():
     assert ".lineage-node.is-best .lineage-node-shell" in stylesheet
     assert "-webkit-user-drag: none" in stylesheet
     assert ".lineage-card:fullscreen" in stylesheet
+
+
+def test_stop_before_start_does_not_hang():
+    import threading
+
+    from evotrias.dashboard.server import _DashboardHTTPServer
+
+    httpd = _DashboardHTTPServer(("127.0.0.1", 0), None)
+    server = DashboardServer(_httpd=httpd)
+    done = threading.Event()
+    thread = threading.Thread(target=lambda: (server.stop(), done.set()), daemon=True)
+    thread.start()
+
+    assert done.wait(timeout=2), "stop() deadlocked when called before start()"
+    assert not server.is_alive

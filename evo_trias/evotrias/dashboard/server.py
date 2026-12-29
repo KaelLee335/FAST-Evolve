@@ -146,7 +146,10 @@ class DashboardServer:
         return self
 
     def stop(self) -> None:
-        self._httpd.shutdown()
+        # HTTPServer.shutdown() waits for serve_forever() to run; calling it
+        # before start() would block forever.
+        if self._thread.is_alive():
+            self._httpd.shutdown()
         self._httpd.server_close()
         if self._thread.is_alive():
             self._thread.join(timeout=2)
