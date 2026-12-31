@@ -12,10 +12,12 @@ import json
 import math
 import os
 import pickle
+import signal
 import subprocess
 import sys
 import tempfile
 import textwrap
+import threading
 import time
 import traceback
 from abc import ABC, abstractmethod
@@ -108,6 +110,93 @@ class _CandidateExecutionError(RuntimeError):
         self.candidate_traceback = candidate_traceback
 
 
+def _kill_direct(process: subprocess.Popen) -> None:
+    """Best-effort kill of the direct child when process-tree termination fails."""
+    try:
+        process.kill()
+    except (OSError, ProcessLookupError):
+        pass
+
+
+def _kill_process_tree(process: subprocess.Popen) -> None:
+    """Terminate the candidate and the descendants that stay in its process group.
+
+    The child is started as a new session leader (POSIX) / new process group
+    (Windows), so ``killpg(pid)`` and ``taskkill /T`` reach the candidate's own
+    ``subprocess``/``multiprocessing`` descendants even when the direct child has
+    already exited. Descendants that deliberately leave the group (``setsid``,
+    double fork) are out of reach and need a cgroup/job-object kill.
+    """
+    if os.name == "nt":
+        killed = False
+        try:
+            completed = subprocess.run(
+                ["taskkill", "/T", "/F", "/PID", str(process.pid)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=5,
+                check=False,
+            )
+            killed = completed.returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            pass
+        if not killed:
+            _kill_direct(process)
+    else:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        except OSError:
+            _kill_direct(process)
+
+
+def _close_streams_async(process: subprocess.Popen) -> None:
+    """Close the candidate pipes without letting a surviving descendant block us.
+
+    ``Popen.communicate`` leaves reader threads blocked on the pipe; on Windows a
+    later ``stream.close()`` then waits on the buffer lock those threads hold, so
+    closing inline would re-introduce the very hang this helper exists to bound
+    (measured: ~24s of extra wait with an orphaned grandchild holding the pipe).
+    The close therefore happens on a daemon thread and never gates the evaluator.
+    """
+
+    def _close() -> None:
+        for stream in (process.stdout, process.stderr):
+            if stream is None:
+                continue
+            try:
+                stream.close()
+            except (OSError, ValueError):
+                pass
+
+    threading.Thread(target=_close, name="candidate-pipe-close", daemon=True).start()
+
+
+def _terminate(process: subprocess.Popen) -> None:
+    """Kill the candidate's process tree and reap the direct child under hard bounds.
+
+    Called both on timeout and on an interrupted evaluation, i.e. always after
+    the pipe drain has already been given up on, so it never drains again: a
+    descendant holding the inherited pipes would block for as long as it lives.
+    ``wait(timeout=2)`` reaps the direct child (no zombie per timed-out
+    candidate) and the pipes are closed on a daemon thread.
+    """
+    _kill_process_tree(process)
+    try:
+        process.wait(timeout=2)
+    except (subprocess.TimeoutExpired, OSError):
+        pass
+    _close_streams_async(process)
+
+
+def _popen_isolation_kwargs() -> dict[str, Any]:
+    """``Popen`` kwargs that put the candidate in its own killable process group."""
+    if os.name == "nt":
+        return {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)}
+    return {"start_new_session": True}
+
+
 def run_python_candidate(
     artifact_ref: str | os.PathLike[str],
     entrypoint: str,
@@ -123,6 +212,16 @@ def run_python_candidate(
     Candidate stdout is redirected to stderr so debug prints never pollute the
     evaluator's stdout contract. Paths are passed via ``repr()`` literals so
     Windows backslashes are always escaped safely.
+
+    Timeouts kill the candidate's process group and drain its pipes under a hard
+    bound, so a descendant that inherited the pipes cannot stall the evaluator
+    past ``timeout``. Because the candidate runs in its own session, in-process
+    interruptions (``KeyboardInterrupt`` / ``SystemExit``) reap the same tree
+    before propagating. ``SIGTERM`` is not caught: with the default disposition
+    the OS terminates the evaluator without unwinding, leaving the candidate
+    tree to the host. Descendants that leave the group (``setsid``/double fork)
+    or outlive an already exited direct child are also out of scope and need a
+    cgroup/job-object based kill.
     """
     program_abs = os.path.abspath(os.fspath(artifact_ref))
     sys_paths = [os.path.dirname(program_abs), *(os.path.abspath(os.fspath(p)) for p in extra_sys_paths)]
@@ -176,6 +275,7 @@ def run_python_candidate(
 
         process = subprocess.Popen(
             [sys.executable, script_path],
+            **_popen_isolation_kwargs(),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             env=child_env,
@@ -183,9 +283,13 @@ def run_python_candidate(
         try:
             stdout_bytes, stderr_bytes = process.communicate(timeout=timeout)
         except subprocess.TimeoutExpired as exc:
-            process.kill()
-            process.communicate()
+            _terminate(process)
             raise TimeoutError(f"Execution timed out after {timeout:g} seconds") from exc
+        except BaseException:
+            # The candidate is in its own session, so Ctrl+C no longer reaches it:
+            # reap the subtree before propagating the interruption.
+            _terminate(process)
+            raise
 
         if stderr_bytes:
             sys.stderr.write(stderr_bytes.decode("utf-8", errors="replace"))
