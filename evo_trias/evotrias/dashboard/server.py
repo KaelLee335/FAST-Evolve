@@ -120,8 +120,6 @@ class DashboardServer:
         self.url = f"http://{_format_url_host(self.public_host)}:{self.port}"
         self.listening_all_ipv4 = self.host == "0.0.0.0"
         self.reused = False
-        self._serve_started = threading.Event()
-        self._httpd._on_serve_start = self._serve_started.set
         self._thread = threading.Thread(
             target=self._httpd.serve_forever,
             name=f"evotrias-dashboard-{self.port}",
@@ -148,10 +146,9 @@ class DashboardServer:
         return self
 
     def stop(self) -> None:
-        # HTTPServer.shutdown() waits for serve_forever() to run. A live thread
-        # can still be starting up, so wait for the serving loop entry signal
-        # before requesting shutdown; otherwise shutdown() can block forever.
-        if self._thread.is_alive() and self._serve_started.wait(timeout=2):
+        # socketserver.BaseServer.shutdown() waits for __is_shut_down, so it
+        # must only be called once serve_forever() has been started.
+        if self._thread.is_alive():
             self._httpd.shutdown()
             self._thread.join(timeout=2)
         self._httpd.server_close()
@@ -384,12 +381,6 @@ def list_runs() -> dict[str, Any]:
 class _DashboardHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = False
-    _on_serve_start: Callable[[], None] | None = None
-
-    def serve_forever(self, poll_interval: float = 0.5) -> None:
-        if self._on_serve_start is not None:
-            self._on_serve_start()
-        super().serve_forever(poll_interval=poll_interval)
 
 
 def _validate_explicit_port(port: int) -> int:
